@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NeuraVision - AI Object Detection</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            color: #fff;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            max-width: 1200px;
+            width: 100%;
+        }
+
+        .video-container {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto 20px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        #video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 25px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .status {
+            text-align: center;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .status.loading {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .status.ready {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            border-radius: 15px;
+            text-align: center;
+            color: white;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        .stat-card h3 {
+            font-size: 0.9em;
+            opacity: 0.9;
+            margin-bottom: 8px;
+        }
+
+        .stat-card p {
+            font-size: 2em;
+            font-weight: bold;
+        }
+
+        .detection-log {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 20px;
+            max-height: 300px;
+            overflow-y: auto;
+            color: #333;
+        }
+
+        .detection-log h3 {
+            margin-bottom: 15px;
+            color: #667eea;
+        }
+
+        .log-entry {
+            padding: 10px;
+            margin-bottom: 8px;
+            background: white;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+            font-size: 0.9em;
+        }
+
+        .timestamp {
+            color: #999;
+            font-size: 0.85em;
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 2em;
+            }
+            
+            .container {
+                padding: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🔍 NeuraVision</h1>
+        <p>Real-Time AI Object Detection System</p>
+    </div>
+
+    <div class="container">
+        <div class="status loading" id="status">
+            Initializing AI Model...
+        </div>
+
+        <div class="controls">
+            <button id="startBtn" disabled>Start Detection</button>
+            <button id="stopBtn" disabled>Stop Detection</button>
+            <button id="captureBtn" disabled>Capture Screenshot</button>
+        </div>
+
+        <div class="video-container">
+            <video id="video" autoplay playsinline muted></video>
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <h3>Objects Detected</h3>
+                <p id="objectCount">0</p>
+            </div>
+            <div class="stat-card">
+                <h3>FPS</h3>
+                <p id="fps">0</p>
+            </div>
+            <div class="stat-card">
+                <h3>Total Detections</h3>
+                <p id="totalDetections">0</p>
+            </div>
+        </div>
+
+        <div class="detection-log">
+            <h3>Detection Log</h3>
+            <div id="logContainer"></div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let model = null;
+        let video = null;
+        let canvas = null;
+        let ctx = null;
+        let isDetecting = false;
+        let stream = null;
+        let detectionCount = 0;
+        let lastFrameTime = Date.now();
+        let fps = 0;
+
+        // DOM elements
+        const statusDiv = document.getElementById('status');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const captureBtn = document.getElementById('captureBtn');
+        const objectCountEl = document.getElementById('objectCount');
+        const fpsEl = document.getElementById('fps');
+        const totalDetectionsEl = document.getElementById('totalDetections');
+        const logContainer = document.getElementById('logContainer');
+
+        // Initialize on page load
+        window.addEventListener('DOMContentLoaded', init);
+
+        async function init() {
+            video = document.getElementById('video');
+            canvas = document.getElementById('canvas');
+            ctx = canvas.getContext('2d');
+
+            try {
+                updateStatus('Loading AI Model...', 'loading');
+                model = await cocoSsd.load();
+                updateStatus('AI Model Ready! Click "Start Detection" to begin.', 'ready');
+                startBtn.disabled = false;
+            } catch (error) {
+                updateStatus(`Error loading model: ${error.message}`, 'error');
+                console.error('Model loading error:', error);
+            }
+        }
+
+        // Camera setup
+        async function setupCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment', width: 640, height: 480 },
+                    audio: false
+                });
+                
+                video.srcObject = stream;
+                
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        video.play();
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        resolve();
+                    };
+                });
+            } catch (error) {
+                if (error.name === 'NotAllowedError') {
+                    updateStatus('Camera access denied. Please allow camera permissions.', 'error');
+                } else if (error.name === 'NotFoundError') {
+                    updateStatus('No camera found. Please connect a camera.', 'error');
+                } else {
+                    updateStatus(`Camera error: ${error.message}`, 'error');
+                }
+                throw error;
+            }
+        }
+
+        // Start detection
+        async function startDetection() {
+            if (!model) {
+                updateStatus('Model not loaded yet. Please wait.', 'error');
+                return;
+            }
+
+            try {
+                updateStatus('Starting camera...', 'loading');
+                await setupCamera();
+                updateStatus('Detection active', 'ready');
+                
+                isDetecting = true;
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                captureBtn.disabled = false;
+                
+                detectFrame();
+            } catch (error) {
+                console.error('Error starting detection:', error);
+                startBtn.disabled = false;
+            }
+        }
+
+        // Stop detection
+        function stopDetection() {
+            isDetecting = false;
+            
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+            
+            video.srcObject = null;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            updateStatus('Detection stopped', 'ready');
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            captureBtn.disabled = true;
+            objectCountEl.textContent = '0';
+            fpsEl.textContent = '0';
+        }
+
+        // Main detection loop
+        async function detectFrame() {
+            if (!isDetecting) return;
+
+            const predictions = await model.detect(video);
+            
+            // Calculate FPS
+            const now = Date.now();
+            fps = Math.round(1000 / (now - lastFrameTime));
+            lastFrameTime = now;
+            fpsEl.textContent = fps;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw detections
+            predictions.forEach(prediction => {
+                const [x, y, width, height] = prediction.bbox;
+                const confidence = Math.round(prediction.score * 100);
+
+                // Draw bounding box
+                ctx.strokeStyle = '#00ff00';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, y, width, height);
+
+                // Draw label background
+                const label = `${prediction.class} (${confidence}%)`;
+                ctx.font = 'bold 16px Arial';
+                const textWidth = ctx.measureText(label).width;
+                ctx.fillStyle = 'rgba(0, 255, 0, 0.8)';
+                ctx.fillRect(x, y - 25, textWidth + 10, 25);
+
+                // Draw label text
+                ctx.fillStyle = '#000';
+                ctx.fillText(label, x + 5, y - 7);
+            });
+
+            // Update stats
+            objectCountEl.textContent = predictions.length;
+            
+            if (predictions.length > 0) {
+                detectionCount++;
+                totalDetectionsEl.textContent = detectionCount;
+                logDetection(predictions);
+            }
+
+            // Continue detection loop
+            requestAnimationFrame(detectFrame);
+        }
+
+        // Log detection events
+        function logDetection(predictions) {
+            const timestamp = new Date().toLocaleTimeString();
+            const objects = predictions.map(p => 
+                `${p.class} (${Math.round(p.score * 100)}%)`
+            ).join(', ');
+
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `
+                <div><strong>${objects}</strong></div>
+                <div class="timestamp">${timestamp}</div>
+            `;
+
+            logContainer.insertBefore(entry, logContainer.firstChild);
+
+            // Keep only last 20 entries
+            while (logContainer.children.length > 20) {
+                logContainer.removeChild(logContainer.lastChild);
+            }
+        }
+
+        // Capture screenshot
+        function captureScreenshot() {
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+
+            // Draw video frame
+            tempCtx.drawImage(video, 0, 0);
+            // Draw detections on top
+            tempCtx.drawImage(canvas, 0, 0);
+
+            // Download image
+            tempCanvas.toBlob(blob => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `neuravision-${Date.now()}.png`;
+                a.click();
+                URL.revokeObjectURL(url);
+            });
+        }
+
+        // Update status display
+        function updateStatus(message, type) {
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+        }
+
+        // Event listeners
+        startBtn.addEventListener('click', startDetection);
+        stopBtn.addEventListener('click', stopDetection);
+        captureBtn.addEventListener('click', captureScreenshot);
+    </script>
+</body>
+</html>
